@@ -1,0 +1,2245 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="data:," />
+    <title>そろばんゲーム試作</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700;900&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #cfdce8;
+        --panel: #f2f6fa;
+        --ink: #1f2d3a;
+        --sub: #5a6c7c;
+        --line: #b7c8d6;
+        --accent: #c8432b;
+        --gold: #a87408;
+        --btn: #ffffff;
+        --btn-ink: #1f2d3a;
+        --cell: clamp(30px, 4.15vh, 44px);
+        --soro-h: clamp(195px, 24.5vh, 260px);
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0e1620;
+          --panel: #182635;
+          --ink: #e9f0f6;
+          --sub: #9db2c4;
+          --line: #2c4257;
+          --accent: #e0684e;
+          --gold: #e3ae45;
+          --btn: #22364a;
+          --btn-ink: #e9f0f6;
+        }
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: "Zen Maru Gothic", "Hiragino Maru Gothic ProN", "Hiragino Sans", sans-serif;
+        padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
+        -webkit-tap-highlight-color: transparent;
+      }
+      button { font-family: inherit; cursor: pointer; }
+      .wrap { max-width: 920px; margin: 0 auto; padding: 12px 12px 26px; }
+      .game {
+        display: grid;
+        gap: 14px 28px;
+        grid-template-columns: minmax(330px, 460px) 300px;
+        grid-template-areas: "main side";
+        justify-content: center;
+        align-items: start;
+      }
+      .main { grid-area: main; min-width: 0; }
+      .side { grid-area: side; min-width: 0; }
+
+      /* ---------- Level buttons ---------- */
+      .level-bar { display: flex; gap: 8px; margin-bottom: 10px; }
+      .level-btn {
+        flex: 1;
+        border: 1px solid var(--line);
+        background: var(--panel);
+        color: var(--ink);
+        border-radius: 13px;
+        padding: 7px 4px 8px;
+        text-align: center;
+        min-width: 0;
+      }
+      .level-btn .lv { font-size: 16px; font-weight: 900; line-height: 1.25; white-space: nowrap; }
+      .level-btn small { display: block; font-size: 11px; font-weight: 700; color: var(--sub); white-space: nowrap; }
+      .level-btn.selected {
+        background: linear-gradient(180deg, #e86a4a, #c8432b);
+        border-color: transparent;
+        color: #fff;
+        box-shadow: 0 4px 0 #8f2c18, 0 8px 16px rgba(15,25,35,.25);
+      }
+      .level-btn.selected small { color: rgba(255,255,255,.88); }
+      .level-btn:disabled { opacity: .55; cursor: not-allowed; }
+
+      /* ---------- HUD ---------- */
+      .hud { display: flex; gap: 7px; margin-bottom: 10px; }
+      .hud .box {
+        flex: 1;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 13px;
+        padding: 6px 4px 7px;
+        text-align: center;
+        min-width: 0;
+      }
+      .hud .label { font-size: 10.5px; font-weight: 700; letter-spacing: .08em; color: var(--sub); white-space: nowrap; }
+      .hud .value { font-size: 22px; font-weight: 900; line-height: 1.2; font-variant-numeric: tabular-nums; }
+      .hud .value.danger { color: var(--accent); animation: blink .5s steps(2) infinite; }
+      @keyframes blink { 50% { opacity: .45; } }
+
+      .stage { position: relative; }
+
+      /* ---------- Puyo field ---------- */
+      .puyo-wrap { display: flex; flex-direction: column; align-items: center; padding-left: 33.333%; }
+      .col-labels {
+        display: grid;
+        grid-template-columns: 30px calc(var(--cell) * 2 + 14px);
+        margin-bottom: 3px;
+      }
+      .col-labels .cols {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        text-align: center;
+        font-size: 12px;
+        font-weight: 900;
+        color: var(--sub);
+        white-space: nowrap;
+      }
+      .col-labels .cols span.on { color: var(--accent); }
+      .puyo-area { display: flex; align-items: stretch; }
+      .row-labels {
+        width: 30px;
+        display: flex;
+        flex-direction: column;
+      }
+      .row-labels span {
+        height: var(--cell);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 14px;
+        font-weight: 900;
+        color: var(--sub);
+        font-variant-numeric: tabular-nums;
+      }
+      .row-labels span.on { color: var(--accent); }
+      .row-labels span.spacer {
+        font-size: 11px;
+        letter-spacing: .18em;
+        writing-mode: vertical-rl;
+        color: var(--gold);
+      }
+      .field {
+        position: relative;
+        width: calc(var(--cell) * 2 + 14px);
+        height: calc(var(--cell) * 10);
+        border-radius: 14px;
+        overflow: hidden;
+        background:
+          linear-gradient(180deg, #33465f 0, #273a52 var(--cell), #1d2f45 var(--cell), #16253a 72%, #122034);
+        box-shadow:
+          inset 0 0 0 2px rgba(0,0,0,.4),
+          inset 0 14px 28px rgba(0,0,0,.45),
+          0 12px 26px rgba(15,25,35,.28);
+      }
+      .field::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background:
+          repeating-linear-gradient(180deg, transparent 0, transparent calc(var(--cell) - 1px), rgba(255,255,255,.09) calc(var(--cell) - 1px), rgba(255,255,255,.09) var(--cell)),
+          linear-gradient(90deg, transparent calc(50% - 1px), rgba(255,255,255,.16) calc(50% - 1px), rgba(255,255,255,.16) calc(50% + 1px), transparent calc(50% + 1px));
+        pointer-events: none;
+      }
+      .field::after {
+        content: "";
+        position: absolute;
+        left: 0; right: 0;
+        top: calc(var(--cell) - 1px);
+        height: 2px;
+        background: repeating-linear-gradient(90deg, rgba(255, 215, 94, .6) 0 8px, transparent 8px 14px);
+        pointer-events: none;
+        z-index: 1;
+      }
+      .col-highlight {
+        position: absolute;
+        top: 0; bottom: 0;
+        width: 50%;
+        left: 0;
+        background: rgba(255, 215, 94, .13);
+        box-shadow: inset 0 0 0 2px rgba(255, 215, 94, .45);
+        opacity: 0;
+        transition: left .16s ease, opacity .16s ease;
+        pointer-events: none;
+      }
+      .col-highlight.show { opacity: 1; }
+      .puyo {
+        position: absolute;
+        width: calc(50% - 10px);
+        height: calc(var(--cell) - 5px);
+        border: none;
+        padding: 0;
+        border-radius: 50% 50% 48% 48% / 56% 56% 44% 44%;
+        transition: top .52s cubic-bezier(.3, .9, .4, 1.12), transform .15s ease, box-shadow .15s ease, opacity .2s ease;
+        z-index: 2;
+      }
+      .puyo.c0 { background: radial-gradient(circle at 34% 26%, #ffb3a7, #f2604c 46%, #d63a28 78%, #b02a1a); }
+      .puyo.c1 { background: radial-gradient(circle at 34% 26%, #a9d6ff, #3f92e8 46%, #2470c4 78%, #18548f); }
+      .puyo.c2 { background: radial-gradient(circle at 34% 26%, #b2ecc0, #43c465 46%, #28a047 78%, #1c7a34); }
+      .puyo .eye {
+        position: absolute;
+        top: 26%;
+        width: 21%;
+        height: 30%;
+        border-radius: 50%;
+        background: radial-gradient(circle at 50% 58%, #1c2733 0 34%, #fff 38% 100%);
+      }
+      .puyo .eye.l { left: 24%; }
+      .puyo .eye.r { right: 24%; }
+      .puyo .mark {
+        position: absolute;
+        left: 0; right: 0;
+        bottom: 4%;
+        text-align: center;
+        font-size: calc(var(--cell) * .26);
+        font-weight: 900;
+        line-height: 1;
+        color: rgba(255,255,255,.85);
+        pointer-events: none;
+      }
+      .puyo.in-group {
+        transform: scale(1.09);
+        box-shadow: 0 0 0 3px rgba(255,255,255,.95), 0 0 16px rgba(255,255,255,.55);
+        z-index: 3;
+      }
+      .puyo.is-target {
+        box-shadow: 0 0 0 4px #ffd75e, 0 0 22px rgba(255, 215, 94, .9);
+        z-index: 4;
+        animation: target-pulse .7s ease-in-out infinite alternate;
+      }
+      @keyframes target-pulse {
+        from { transform: scale(1.09); }
+        to { transform: scale(1.18); }
+      }
+      .puyo.popping { animation: puyo-pop .38s ease-out forwards; z-index: 5; }
+      @keyframes puyo-pop {
+        0% { transform: scale(1.12); opacity: 1; }
+        45% { transform: scale(1.45); opacity: 1; }
+        100% { transform: scale(1.7); opacity: 0; }
+      }
+      .puyo.bomb-target {
+        box-shadow: 0 0 0 4px #ff8a3d, 0 0 20px rgba(255, 138, 61, .95);
+        z-index: 4;
+        animation: target-pulse .55s ease-in-out infinite alternate;
+      }
+      .gem {
+        position: absolute;
+        left: 7px;
+        width: calc(50% - 14px);
+        height: calc(var(--cell) - 7px);
+        z-index: 3;
+        pointer-events: none;
+        clip-path: polygon(24% 4%, 76% 4%, 100% 36%, 50% 98%, 0 36%);
+        background: linear-gradient(160deg, #fff8c9 0, #ffe873 30%, #ffd21f 55%, #f0a500 82%, #c47f02);
+        transform: rotate(var(--tilt, 0deg));
+        transition: top .52s cubic-bezier(.3, .9, .4, 1.12), transform .2s ease, opacity .2s ease;
+        filter: drop-shadow(0 4px 4px rgba(0, 0, 0, .45));
+      }
+      .gem::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background:
+          radial-gradient(ellipse 34% 60% at 38% 40%, rgba(255,255,255,.95), rgba(255,255,255,0) 70%),
+          linear-gradient(90deg, rgba(255,255,255,.5) 0 24%, rgba(255,255,255,.08) 24% 52%, rgba(146,90,0,.3) 78% 100%);
+        clip-path: polygon(24% 4%, 76% 4%, 100% 36%, 0 36%);
+      }
+      .gem::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background:
+          linear-gradient(180deg, transparent 0 34%, rgba(255,255,255,.75) 34% 38%, transparent 38%),
+          linear-gradient(90deg, rgba(255,255,255,.38) 0 16%, transparent 16% 38%, rgba(255,255,255,.2) 38% 62%, transparent 62% 82%, rgba(120,70,0,.28) 82% 100%);
+        clip-path: polygon(0 36%, 100% 36%, 50% 98%);
+      }
+      .gem.falling { z-index: 5; }
+      .gem.placed { animation: gem-place .48s ease-out; }
+      @keyframes gem-place {
+        0% { transform: rotate(var(--tilt, 0deg)) scale(.35); filter: brightness(2.2) drop-shadow(0 4px 4px rgba(0,0,0,.45)); }
+        55% { transform: rotate(var(--tilt, 0deg)) scale(1.18); }
+        100% { transform: rotate(var(--tilt, 0deg)) scale(1); }
+      }
+      .gem.collecting { animation: gem-collect .56s ease-in forwards; }
+      @keyframes gem-collect {
+        0% { opacity: 1; }
+        35% { opacity: 1; transform: rotate(var(--tilt, 0deg)) translateY(-8px) scale(1.14); filter: brightness(1.9) drop-shadow(0 4px 4px rgba(0,0,0,.45)); }
+        100% { opacity: 0; transform: rotate(var(--tilt, 0deg)) translateY(-34px) scale(.72); }
+      }
+      .field.fast-stack .puyo, .field.fast-stack .gem { transition-duration: .22s; }
+      .bomb {
+        position: absolute;
+        left: 2px;
+        top: 2.5px;
+        width: calc(50% - 4px);
+        height: calc(var(--cell) - 2px);
+        z-index: 6;
+        pointer-events: none;
+        transition: top .34s cubic-bezier(.3, .9, .4, 1.15), transform .15s ease, opacity .15s ease;
+        filter: drop-shadow(0 5px 5px rgba(0, 0, 0, .5));
+      }
+      .bomb svg { display: block; width: 100%; height: 100%; }
+      .bomb.armed { animation: bomb-pulse .5s ease-in-out infinite alternate; }
+      @keyframes bomb-pulse {
+        from { transform: scale(1) rotate(-2deg); }
+        to { transform: scale(1.1) rotate(2deg); }
+      }
+      .bomb.dropping { animation: none; transform: scale(1.07); }
+      .bomb.exploding { animation: bomb-explode .3s ease-out forwards; }
+      @keyframes bomb-explode {
+        0% { transform: scale(1.07); opacity: 1; }
+        45% { transform: scale(1.4); opacity: 1; }
+        100% { transform: scale(1.65); opacity: 0; }
+      }
+      .bomb-badge {
+        position: absolute;
+        top: -8px;
+        right: -5px;
+        background: var(--accent);
+        color: #fff;
+        font-size: 13px;
+        font-weight: 900;
+        line-height: 1;
+        padding: 4px 7px;
+        border-radius: 999px;
+        box-shadow: 0 2px 6px rgba(0, 0, 0, .45);
+      }
+      .bomb-badge:empty { display: none; }
+      .explosion {
+        position: absolute;
+        width: calc(50% - 4px);
+        height: calc(var(--cell) - 2px);
+        border-radius: 50%;
+        background: radial-gradient(circle, #fff6d8 0 18%, #ffd75e 34%, #ff8a3d 58%, rgba(200, 67, 43, .0) 74%);
+        z-index: 7;
+        pointer-events: none;
+        animation: explode .4s ease-out forwards;
+      }
+      @keyframes explode {
+        0% { transform: scale(.45); opacity: 1; }
+        55% { transform: scale(1.5); opacity: 1; }
+        100% { transform: scale(1.95); opacity: 0; }
+      }
+      .score-pop {
+        position: absolute;
+        left: 50%;
+        top: 42%;
+        transform: translate(-50%, -50%);
+        font-size: 34px;
+        font-weight: 900;
+        color: #ffd75e;
+        text-shadow: 0 3px 0 #8a4b12, 0 7px 18px rgba(0,0,0,.6);
+        opacity: 0;
+        pointer-events: none;
+        z-index: 8;
+        white-space: nowrap;
+      }
+      .score-pop.show { animation: score-rise .85s ease-out; }
+      @keyframes score-rise {
+        0% { opacity: 0; transform: translate(-50%, -30%) scale(.7); }
+        25% { opacity: 1; transform: translate(-50%, -55%) scale(1.12); }
+        55% { transform: translate(-50%, -70%) scale(1); }
+        100% { opacity: 0; transform: translate(-50%, -130%) scale(1); }
+      }
+      .banner {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        pointer-events: none;
+        z-index: 9;
+        opacity: 0;
+        text-align: center;
+      }
+      .banner .big {
+        font-size: 44px;
+        font-weight: 900;
+        color: #ffd75e;
+        text-shadow: 0 3px 0 #8a4b12, 0 7px 20px rgba(0,0,0,.65);
+        line-height: 1.15;
+      }
+      .banner .sub {
+        font-size: 19px;
+        font-weight: 900;
+        color: #fff3d6;
+        text-shadow: 0 2px 8px rgba(0,0,0,.7);
+      }
+      .banner.show { animation: banner-pop .9s ease-out; }
+      @keyframes banner-pop {
+        0% { opacity: 0; transform: scale(.65) rotate(-3deg); }
+        28% { opacity: 1; transform: scale(1.12) rotate(1.5deg); }
+        48% { transform: scale(1); }
+        78% { opacity: 1; }
+        100% { opacity: 0; transform: translateY(-14px); }
+      }
+
+      /* ---------- Coordinate bar ---------- */
+      .coord-bar {
+        display: flex;
+        gap: 9px;
+        margin: 9px 0;
+        align-items: stretch;
+      }
+      .coord-readout {
+        position: relative;
+        overflow: hidden;
+        flex: 1;
+        min-width: 0;
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        padding: 6px 14px;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      .coord-num {
+        font-size: 36px;
+        font-weight: 900;
+        line-height: 1;
+        font-variant-numeric: tabular-nums;
+        letter-spacing: .06em;
+      }
+      .coord-num.valid { color: var(--accent); }
+      .coord-num.judged { color: var(--gold); }
+      .coord-text { min-width: 0; }
+      .coord-main { font-size: 17px; font-weight: 900; line-height: 1.3; }
+      .coord-sub { font-size: 12.5px; font-weight: 700; color: var(--sub); line-height: 1.35; }
+      .auto-bar {
+        position: absolute;
+        left: 0; bottom: 0;
+        height: 5px;
+        width: 0;
+        background: linear-gradient(90deg, #e8a13a, var(--accent));
+        border-radius: 0 3px 3px 0;
+        opacity: 0;
+        pointer-events: none;
+      }
+      .auto-bar.show { opacity: 1; }
+
+      /* ---------- Soroban ---------- */
+      .frame {
+        background: linear-gradient(160deg, #8a5a33, #6a4223 55%, #7d512c);
+        border-radius: 18px;
+        padding: 10px 12px 12px;
+        box-shadow:
+          inset 0 2px 0 rgba(255, 225, 180, .35),
+          inset 0 -3px 0 rgba(0, 0, 0, .35),
+          0 14px 30px rgba(15, 25, 35, .3);
+        position: relative;
+      }
+      .places {
+        display: grid;
+        grid-template-columns: 1fr 1fr 1fr;
+        text-align: center;
+        color: #f5e2c0;
+        padding-bottom: 7px;
+      }
+      .places .place { font-size: 17px; font-weight: 900; line-height: 1.2; }
+      .places .place small { display: block; font-size: 11px; font-weight: 700; opacity: .8; letter-spacing: .08em; }
+      .board {
+        position: relative;
+        height: var(--soro-h);
+        border-radius: 8px;
+        background: linear-gradient(180deg, #2c2117, #231910 60%, #2a1e13);
+        box-shadow: inset 0 0 0 2px rgba(0,0,0,.45), inset 0 12px 26px rgba(0,0,0,.55);
+        touch-action: none;
+        user-select: none;
+        -webkit-user-select: none;
+        overflow: hidden;
+      }
+      .col { position: absolute; top: 0; bottom: 0; width: 33.333%; }
+      .rod {
+        position: absolute;
+        top: 0; bottom: 0;
+        left: 50%;
+        width: 5px;
+        transform: translateX(-50%);
+        background: linear-gradient(90deg, #9c8461, #e6d3ab 45%, #8a7150);
+        border-radius: 3px;
+      }
+      .beam {
+        position: absolute;
+        left: 0; right: 0;
+        top: 36%;
+        height: 15px;
+        transform: translateY(-50%);
+        background: linear-gradient(180deg, #a06a38, #71482a 60%, #5d3a20);
+        box-shadow: 0 2px 5px rgba(0,0,0,.5), inset 0 1px 0 rgba(255,225,180,.45);
+        z-index: 3;
+        pointer-events: none;
+      }
+      .beam i {
+        position: absolute;
+        top: 50%;
+        width: 9px; height: 9px;
+        border-radius: 50%;
+        background: #f3e2c2;
+        transform: translate(-50%, -50%);
+        box-shadow: inset 0 -1px 2px rgba(0,0,0,.45);
+      }
+      .bead {
+        position: absolute;
+        left: 50%;
+        width: 80%;
+        max-width: 118px;
+        transform: translateX(-50%);
+        border: none;
+        padding: 0;
+        clip-path: polygon(32% 0, 68% 0, 100% 50%, 68% 100%, 32% 100%, 0 50%);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 900;
+        z-index: 2;
+        touch-action: none;
+        transition: top .17s cubic-bezier(.25, 1.35, .45, 1);
+        filter: drop-shadow(0 3px 3px rgba(0,0,0,.5));
+      }
+      .bead.dragging { transition: none; z-index: 4; }
+      .bead:focus-visible { outline: 3px solid #ffd75e; outline-offset: -6px; }
+      .bead.five {
+        height: 16%;
+        background: linear-gradient(180deg, #f0805f, #d84e2e 48%, #c23e20 52%, #a93318);
+        color: rgba(255, 240, 228, .92);
+        font-size: 19px;
+      }
+      .bead.one {
+        height: 12%;
+        background: linear-gradient(180deg, #f7e3b8, #e9c887 48%, #d9ae62 52%, #c29345);
+        color: rgba(90, 61, 20, .75);
+        font-size: 15px;
+      }
+      .bead.active { filter: drop-shadow(0 0 7px rgba(255, 205, 90, .55)) drop-shadow(0 3px 3px rgba(0,0,0,.5)); }
+      /* Forgotten carry: the tens column flashes until it is raised. */
+      .col.carry-blink::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: rgba(255, 215, 94, .3);
+        box-shadow: inset 0 0 0 3px #ffd75e, inset 0 0 26px rgba(255, 180, 0, .6);
+        z-index: 6;
+        pointer-events: none;
+        animation: carry-blink .55s steps(2, start) infinite;
+      }
+      .places .place.carry-blink {
+        color: #ffd75e;
+        text-shadow: 0 0 12px rgba(255, 180, 0, .8);
+        animation: carry-blink .55s steps(2, start) infinite;
+      }
+      @keyframes carry-blink { 50% { opacity: .12; } }
+
+      /* ---------- Overlay ---------- */
+      .overlay {
+        position: absolute;
+        inset: 0;
+        z-index: 10;
+        background: rgba(17, 11, 6, .93);
+        border-radius: 18px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: flex-start;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        gap: 12px;
+        text-align: center;
+        color: #f7ecd6;
+        padding: 24px 20px;
+      }
+      .overlay[hidden] { display: none; }
+      .overlay h2 { margin: auto 0 0; font-size: 26px; font-weight: 900; line-height: 1.4; }
+      .overlay p { margin: 0; font-size: 14.5px; line-height: 1.8; max-width: 370px; }
+      .overlay .final-score { font-size: 15px; font-weight: 700; line-height: 1.7; }
+      .overlay .final-score b { font-size: 38px; font-weight: 900; color: #ffd75e; }
+      .howto { display: flex; flex-direction: column; gap: 9px; font-size: 15px; font-weight: 700; line-height: 1.55; }
+      .howto .example {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        background: rgba(255, 215, 94, .14);
+        border: 1.5px solid rgba(255, 215, 94, .5);
+        border-radius: 14px;
+        padding: 10px 18px;
+      }
+      .howto .example .num { font-size: 40px; font-weight: 900; color: #ffd75e; line-height: 1; font-variant-numeric: tabular-nums; }
+      .howto .example .arrow { font-size: 22px; font-weight: 900; }
+      .howto .example .where { font-size: 21px; font-weight: 900; text-align: left; line-height: 1.35; }
+      .howto .example .where small { display: block; font-size: 12.5px; font-weight: 700; opacity: .85; }
+      .big-btn {
+        border: none;
+        border-radius: 999px;
+        background: linear-gradient(180deg, #e86a4a, #c8432b);
+        color: #fff;
+        font-size: 19px;
+        font-weight: 900;
+        padding: 13px 44px;
+        min-height: 54px;
+        box-shadow: 0 5px 0 #8f2c18, 0 10px 20px rgba(0,0,0,.4);
+        margin-bottom: auto;
+        flex-shrink: 0;
+      }
+      .big-btn:active { transform: translateY(3px); box-shadow: 0 2px 0 #8f2c18; }
+
+      .row-btns { display: flex; gap: 8px; margin-top: 12px; }
+      .small-btn {
+        flex: 1;
+        border: 1px solid var(--line);
+        background: var(--btn);
+        color: var(--btn-ink);
+        border-radius: 12px;
+        min-height: 46px;
+        font-size: 14px;
+        font-weight: 700;
+        padding: 8px 4px;
+      }
+
+      /* ---------- Side ---------- */
+      .side .card {
+        background: var(--panel);
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 16px 18px;
+        margin-bottom: 12px;
+      }
+      .side h1 { margin: 0 0 6px; font-size: 21px; font-weight: 900; line-height: 1.45; }
+      .side h1 .accent { color: var(--accent); }
+      .side .lead { margin: 0; font-size: 14px; line-height: 1.8; color: var(--sub); }
+      .rules { margin: 0; padding-left: 1.25em; font-size: 14px; line-height: 1.9; }
+      .rules b { color: var(--accent); }
+      .tip {
+        margin-top: 10px;
+        background: color-mix(in srgb, var(--gold) 15%, transparent);
+        border-radius: 11px;
+        padding: 10px 12px;
+        font-size: 13.5px;
+        line-height: 1.75;
+      }
+
+      @media (max-width: 840px) {
+        .game { grid-template-columns: minmax(0, 460px); grid-template-areas: "main" "side"; gap: 12px; }
+        .hud .value { font-size: 19px; }
+        .coord-num { font-size: 31px; }
+        .overlay { padding: 16px 14px; gap: 9px; }
+        .overlay h2 { font-size: 22px; }
+        .overlay p { font-size: 13px; line-height: 1.65; }
+        .howto { font-size: 13.5px; gap: 7px; }
+        .howto .example { padding: 8px 12px; gap: 9px; }
+        .howto .example .num { font-size: 32px; }
+        .howto .example .where { font-size: 18px; }
+        .howto .example .where small { font-size: 11.5px; }
+        .big-btn { font-size: 17px; padding: 11px 38px; min-height: 50px; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .bead, .puyo, .gem, .col-highlight, .bomb { transition: none; }
+        .bomb.armed, .bomb.exploding, .explosion, .gem.placed, .gem.collecting { animation: none; }
+        .banner.show, .score-pop.show { animation: none; opacity: 1; }
+        .puyo.is-target, .hud .value.danger { animation: none; }
+        /* Keep the carry hint as a steady highlight without motion. */
+        .col.carry-blink::after, .places .place.carry-blink { animation: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="wrap">
+      <div class="game">
+        <section class="main">
+          <div class="level-bar" aria-label="レベル">
+            <button class="level-btn selected" id="level1Btn" type="button" aria-pressed="true" aria-current="true">
+              <span class="lv">レベル1</span>
+              <small>1の位の足し算・選択中</small>
+            </button>
+            <button class="level-btn" id="level2Btn" type="button" disabled aria-disabled="true">
+              <span class="lv">レベル2</span>
+              <small>2桁の足し算・準備中</small>
+            </button>
+          </div>
+          <div class="hud" aria-label="スコア">
+            <div class="box">
+              <div class="label">スコア</div>
+              <div class="value" id="score">0</div>
+            </div>
+            <div class="box">
+              <div class="label">のこり</div>
+              <div class="value" id="timeLeft">1:30</div>
+            </div>
+            <div class="box">
+              <div class="label">最大連鎖</div>
+              <div class="value" id="maxChain">0</div>
+            </div>
+            <div class="box">
+              <div class="label">消した数</div>
+              <div class="value" id="clearedCount">0</div>
+            </div>
+          </div>
+
+          <div class="stage">
+            <div class="puyo-wrap">
+              <div class="col-labels" aria-hidden="true">
+                <span></span>
+                <div class="cols">
+                  <span id="colLabel0">ダイヤ0/9</span><span id="colLabel1">右列</span>
+                </div>
+              </div>
+              <div class="puyo-area">
+                <div class="row-labels" id="rowLabels" aria-hidden="true"></div>
+                <div class="field" id="field" aria-label="ぷよ盤面。左の列は上から爆弾が落ちてきて、ダイヤモンドをスルーして一番上のぷよに当たります。ダイヤモンドになるのは爆弾で消えたときだけで、上からダイヤモンドが落ちてきて、残りのぷよの上に積み重なります。グループや連鎖で左のぷよが消えてもダイヤモンドにはなりません。ダイヤモンドが9個満タンになるか左のぷよがなくなると新しいぷよの列が落ちてきます。右の列は上から1段目から9段目です">
+                  <div class="col-highlight" id="colHighlight0" style="left:0"></div>
+                  <div class="col-highlight" id="colHighlight1" style="left:50%"></div>
+                  <div class="bomb" id="bomb" aria-label="爆弾。上から落ちて、ダイヤモンドをスルーして左の列の一番上のぷよに当たると、爆弾は消えて、上からダイヤモンドが落ちてきて積み重なります">
+                    <svg viewBox="12 0 76 96" aria-hidden="true">
+                      <defs>
+                        <radialGradient id="bombGrad" cx="35%" cy="30%" r="82%">
+                          <stop offset="0%" stop-color="#72839a" />
+                          <stop offset="45%" stop-color="#2e3947" />
+                          <stop offset="100%" stop-color="#0f151e" />
+                        </radialGradient>
+                      </defs>
+                      <path d="M58 20 C66 9 76 8 82 15" fill="none" stroke="#c9a15a" stroke-width="5" stroke-linecap="round" />
+                      <path d="M82 3 L85.5 11.5 L94 9.5 L87.5 15.5 L92.5 22 L84.5 20 L82 28.5 L79.5 20 L71.5 22 L76.5 15.5 L70 9.5 L78.5 11.5 Z" fill="#ffd75e" stroke="#e8862b" stroke-width="2" stroke-linejoin="round" />
+                      <rect x="42" y="15" width="18" height="14" rx="3" transform="rotate(18 51 22)" fill="#8a5a33" />
+                      <circle cx="50" cy="61" r="33" fill="url(#bombGrad)" />
+                      <ellipse cx="38" cy="47" rx="10" ry="6.5" fill="rgba(255,255,255,.55)" transform="rotate(-24 38 47)" />
+                    </svg>
+                    <span class="bomb-badge" id="bombBadge"></span>
+                  </div>
+                  <div class="score-pop" id="scorePop"></div>
+                  <div class="banner" id="banner" aria-live="polite">
+                    <div class="big" id="bannerBig"></div>
+                    <div class="sub" id="bannerSub"></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="coord-bar">
+              <div class="coord-readout" aria-live="polite">
+                <div class="coord-num" id="coordNum">+0</div>
+                <div class="coord-text">
+                  <div class="coord-main" id="coordMain">足した数の段が消えるよ</div>
+                  <div class="coord-sub" id="coordSub">そろばん合計000 ・ 十の位＝爆弾→ダイヤモンド、一の位＝右の列、百の位は繰り上がり用</div>
+                </div>
+                <div class="auto-bar" id="autoBar" aria-hidden="true"></div>
+              </div>
+            </div>
+
+            <div class="frame">
+              <div class="places" aria-hidden="true">
+                <span class="place">百の位<small>繰り上がり用</small></span>
+                <span class="place" id="placeTens">十の位<small>爆弾→ダイヤモンド</small></span>
+                <span class="place">一の位<small>右の列の段</small></span>
+              </div>
+              <div class="board" id="board" aria-label="3桁のそろばん。百の位は繰り上がり用、十の位を増やすと爆弾が上から落ちてきて、一の位が右の列の段に対応します。珠をタップ、または引いて離して動かします">
+                <div class="beam" id="beam" aria-hidden="true"></div>
+              </div>
+            </div>
+
+            <div class="overlay" id="overlay">
+              <h2 id="overlayTitle">爆弾で掘って、<br />ダイヤモンドを積み上げよう。</h2>
+              <div class="howto" id="howto">
+                <div>爆弾は<b>ダイヤモンドをスルー</b>して一番上のぷよに当たるよ。ダイヤモンドになるのは<b>爆弾で消えたときだけ</b>で、<b>上から黄色のダイヤモンドが落ちてきて</b>積み重なるよ</div>
+                <div class="example">
+                  <span class="num">+23</span>
+                  <span class="arrow">→</span>
+                  <span class="where">爆弾2個↓・右3段目<small>爆弾が2個落ちてきて（2個目はダイヤモンドをスルー）、左のぷよ2こが消えて上からダイヤモンド2個が落ちてきます。右は上から3段目</small></span>
+                </div>
+                <div><b>レベル1</b>は1の位の足し算だよ。繰り上げを忘れると<b>十の位が点滅</b>して待ってくれるから、十の位を1上げてね（9に2を足すときは、1の位を1にして十の位も1上げると11だよ）</div>
+                <div>繰り上がりの1も爆弾1個分。ダイヤモンド<b>9個満タン</b>で<b>+300点</b>、新しい列が落ちてくるよ。右は同色グループ＋<b>連鎖</b>で、左が一緒に消えてもダイヤモンドにはならないよ！</div>
+              </div>
+              <p id="overlayText">普通の足し算です。1の位で5に9を足すと繰り上がって十の位に1が足されるので、爆弾1個と右9段目です。一の位は右の列の段（上から数える）で、同色グループも消えます。90秒のスコアアタック。指を離して少し待つと自動で判断して、珠はそのまま残るよ。</p>
+              <div class="final-score" id="finalScore" hidden></div>
+              <button class="big-btn" id="overlayBtn" type="button">スタート</button>
+            </div>
+          </div>
+
+          <div class="row-btns">
+            <button class="small-btn" id="btnPause" type="button">一時停止</button>
+            <button class="small-btn" id="btnSound" type="button">音：ON</button>
+            <button class="small-btn" id="btnRestart" type="button">最初から</button>
+          </div>
+        </section>
+
+        <aside class="side">
+          <div class="card">
+            <h1>爆弾で掘るたび、<br /><span class="accent">ダイヤモンド</span>が積み重なる。</h1>
+            <p class="lead">
+              左の列は9このぷよで始まるよ。下のそろばんは3桁で、<b>十の位が1増えるごとに爆弾が1個、ぷよみたいに上から落ちてきて、左の列の一番上のぷよに当たる</b>よ。爆弾は<b>ダイヤモンドをスルー</b>して一番上のぷよに当たるよ。爆弾は消えて、ダイヤモンドになるのは<b>爆弾で消えたときだけ</b>で、<b>黄色のダイヤモンドが上から落ちてきて</b>、残りのぷよの上に積み重なるよ。ダイヤモンドが9個満タンになると新しいぷよの列が落ちてきて、また掘れるよ。右の列は一の位の段（上から数える）を狙って、同色グループごと消えて上から補充されるよ。左のぷよがグループや連鎖で一緒に消えてもダイヤモンドにはならないよ。左の百の位は繰り上がりの受け皿だよ。
+            </p>
+          </div>
+          <div class="card">
+            <ul class="rules">
+              <li>普通の足し算です。判断するのはそろばんの合計ではなく、<b>今回足した数</b>だよ</li>
+              <li><b>十の位が1増えるごとに爆弾が1個上から落ちてきて、左の列の一番上のぷよに当たります</b>。爆弾は<b>ダイヤモンドをスルー</b>して一番上のぷよに当たります。爆弾は消えて、ダイヤモンドになるのは<b>爆弾で消えたときだけ</b>で、<b>黄色のダイヤモンドが上から落ちてきて</b>、残りのぷよの上に積み重なります。次の爆弾もまた上から落ちてきて、ダイヤモンドをスルーします。+20なら爆弾2個でダイヤモンド2個、+23ならダイヤモンド2個と右3段目だよ</li>
+              <li>ダイヤモンドが<b>9個満タン</b>になると<b>+300点</b>で、ダイヤモンドが集められて<b>新しいぷよの列が上から落ちてくる</b>よ。満タンを超えた分の爆弾は、新しい列の一番上のぷよに当たって、また上からダイヤモンドが落ちてくるよ。左のぷよが全部なくなったときも、ダイヤモンドが集められて新しい列が落ちてくるよ（<b>+300点は満タンのときだけ</b>）。左の列の上の表示がダイヤモンドの数（ダイヤ3/9など）だよ</li>
+              <li>繰り上がりの1も十の位が増えた分として数えるよ。1の位で5に9を足すと014になって、<b>爆弾1個と右9段目</b>。67に45を足すと112で、十の位には4＋繰り上がり1＝5入るから<b>爆弾5個と右5段目</b>だよ。40に60を足して100なら爆弾6個だよ</li>
+              <li><b>レベル1</b>は1の位の足し算だよ（レベル2の2桁の足し算は準備中）。1の位が9で次に2を足すときのように、繰り上がりが必要なのに1の位だけが回って十の位が増えていないと、<b>そろばんの十の位が点滅</b>して判定を待つよ。十の位を1上げると点滅が止まって、+2として爆弾1個と右2段目で判定されるよ</li>
+              <li>一の位は<b>右の列</b>で消す段。段は<b>上から</b>数えて、上が1段目、下が9段目。対象と上下左右につながった同色グループが消えて、右の列だけ上から補充されるよ。左のぷよがグループや連鎖で消えたときは<b>ダイヤモンドにならない</b>よ。その分だけ左の列の上に空きができて、ダイヤモンドは残りのぷよの上に落ちて積み重なるよ。落下後に<b>4こ以上</b>つながったら<b>連鎖</b>で、スコアは連鎖の数だけ倍に</li>
+              <li>引き算した場合は、引いた数の一の位で右の列を判断するよ。十の位は減るので<b>爆弾は落ちてこない</b>（14から9引いて5なら右9段目だけ）。なお1の位だけを下げる形は、レベル1では繰り上げ忘れとして十の位が点滅するよ</li>
+              <li>赤い<b>五玉</b>は下げると5、木色の<b>一玉</b>は上げた分だけ。珠は指に付いてきて、離した位置で確定するよ。タップでもOK。繰り上がり・繰り下がりも普通のそろばんどおりに打ってね</li>
+              <li>対象が光って、<b>指を離して少し待つと自動で判断</b>するよ。途中で珠に触れたり動かしたりすると待ち時間はリセットされるから、足し算の途中の合計では判断されないよ</li>
+              <li>消えたあとも<b>珠はそのまま残って</b>、その合計が次の足し算の基準になるよ。ご破算はしないから、続けて足して次の数を打ってね。90秒で何点いける？</li>
+            </ul>
+            <div class="tip">
+              コツ：表示の大きな数は今回足した数（+23など）で、爆弾が何個落ちてくるかと右の段、そろばんの合計、左の残り個数とダイヤモンドの数が出るよ。大きな十の位を打つほど爆弾が何個も落ちてきてダイヤモンドが一気に積もるし、満タンで+300点と新しい列が来るから、満タン直前は一気に掘るのも気持ちいいよ。右の列で連鎖を作りながら、繰り上がりで爆弾を1個落とすのが気持ちいいよ。左のぷよをグループで消すとダイヤモンドにならないから、満タンを狙うときは左とつながっていない段を狙うといいよ。
+            </div>
+          </div>
+        </aside>
+      </div>
+    </main>
+
+    <script>
+      (function () {
+        "use strict";
+        var COLS = 2;          // puyo columns
+        var SORO_COLS = 3;     // soroban digits: hundreds (carry), tens, ones
+        var ROWS = 9;          // puyo rows (1 = bottom .. 9 = top)
+        var COLORS = [
+          { name: "赤", mark: "★" },
+          { name: "青", mark: "◆" },
+          { name: "緑", mark: "▲" }
+        ];
+        var GAME_SECONDS = 90;
+        var AUTO_CLEAR_MS = 1200; // finger off + beads stable this long -> judge this input & clear
+
+        var fieldEl = document.getElementById("field");
+        var colHighlightEls = [
+          document.getElementById("colHighlight0"),
+          document.getElementById("colHighlight1")
+        ];
+        var bombEl = document.getElementById("bomb");
+        var bombBadgeEl = document.getElementById("bombBadge");
+        var scorePopEl = document.getElementById("scorePop");
+        var bannerEl = document.getElementById("banner");
+        var bannerBigEl = document.getElementById("bannerBig");
+        var bannerSubEl = document.getElementById("bannerSub");
+        var boardEl = document.getElementById("board");
+        var beamEl = document.getElementById("beam");
+        var scoreEl = document.getElementById("score");
+        var timeEl = document.getElementById("timeLeft");
+        var maxChainEl = document.getElementById("maxChain");
+        var clearedEl = document.getElementById("clearedCount");
+        var coordNumEl = document.getElementById("coordNum");
+        var coordMainEl = document.getElementById("coordMain");
+        var coordSubEl = document.getElementById("coordSub");
+        var autoBarEl = document.getElementById("autoBar");
+        var overlayEl = document.getElementById("overlay");
+        var overlayTitle = document.getElementById("overlayTitle");
+        var overlayText = document.getElementById("overlayText");
+        var overlayBtn = document.getElementById("overlayBtn");
+        var howtoEl = document.getElementById("howto");
+        var finalScoreEl = document.getElementById("finalScore");
+        var colLabelEls = [document.getElementById("colLabel0"), document.getElementById("colLabel1")];
+        var rowLabelEls = [];
+
+        // Row labels: counted from the top, 1 at top .. 9 at bottom.
+        var rowLabelsEl = document.getElementById("rowLabels");
+        var spacer = document.createElement("span");
+        spacer.className = "spacer";
+        spacer.textContent = "爆弾";
+        rowLabelsEl.appendChild(spacer);
+        for (var r = 1; r <= ROWS; r++) {
+          var lab = document.createElement("span");
+          lab.textContent = r;
+          lab.dataset.row = r;
+          rowLabelsEl.appendChild(lab);
+          rowLabelEls[r] = lab;
+        }
+
+        /* ---------- soroban DOM ---------- */
+        var PLACE_NAMES = ["百の位", "十の位", "一の位"];
+        for (var bi = 0; bi < SORO_COLS; bi++) {
+          var dot = document.createElement("i");
+          dot.style.left = ((bi + 0.5) * 100 / SORO_COLS) + "%";
+          beamEl.appendChild(dot);
+        }
+        var beadEls = []; // beadEls[col] = {five, ones[4]}
+        var colEls = [];
+        var placeTensEl = document.getElementById("placeTens");
+        for (var c = 0; c < SORO_COLS; c++) {
+          var colEl = document.createElement("div");
+          colEl.className = "col";
+          colEl.style.left = (c * 100 / SORO_COLS) + "%";
+          var rod = document.createElement("div");
+          rod.className = "rod";
+          colEl.appendChild(rod);
+
+          var five = document.createElement("button");
+          five.type = "button";
+          five.className = "bead five";
+          five.textContent = "5";
+          five.dataset.col = c;
+          five.dataset.kind = "five";
+          five.dataset.index = 0;
+          five.setAttribute("aria-label", PLACE_NAMES[c] + "の五玉（5）");
+          colEl.appendChild(five);
+
+          var ones = [];
+          for (var i = 0; i < 4; i++) {
+            var one = document.createElement("button");
+            one.type = "button";
+            one.className = "bead one";
+            one.textContent = "1";
+            one.dataset.col = c;
+            one.dataset.kind = "one";
+            one.dataset.index = i;
+            one.setAttribute("aria-label", PLACE_NAMES[c] + "の一玉 " + (i + 1) + "つ目");
+            colEl.appendChild(one);
+            ones.push(one);
+          }
+          boardEl.insertBefore(colEl, beamEl);
+          colEls.push(colEl);
+          beadEls.push({ five: five, ones: ones });
+        }
+
+        /* ---------- state ---------- */
+        var state = "ready"; // ready | playing | resolving | paused | over
+        var digits = [0, 0, 0]; // soroban digits [hundreds, tens, ones]
+        var puyos = [];      // {id, color, col, row(0=bottom), el}
+        var gems = [];       // {id, row(0=bottom), el} yellow diamonds oldest first; they rest on top of the remaining left puyos
+        var nextId = 1;
+        var score = 0, maxChain = 0, clearedCount = 0;
+        var endAt = 0, remainMs = GAME_SECONDS * 1000, pendingOver = false;
+        var runToken = 0;
+        var soundOn = true;
+        var autoTimer = null;
+        var pendingAutoClear = false;
+        // Ordinary addition. What is judged is the number added this
+        // time (current total minus the total at the last judgement,
+        // baseTotal). The tens place drives the bombs: every +1 into
+        // the tens (the added number's tens digit plus any carry from
+        // the ones) sends one bomb falling from above, like a puyo.
+        // It passes straight through any gems already stacked over
+        // the left puyos, lands on the topmost left puyo below
+        // them and disappears. Only a puyo erased by a bomb
+        // becomes a gem: a yellow diamond drops in
+        // from above and lands on top of the gem stack (the gems
+        // below drop one row into the space the puyo left), so
+        // the gems grow downward over the remaining puyos. The
+        // next bomb falls from the top again and passes through
+        // the taller gem stack. Left puyos cleared by a right
+        // group or chain make no gem; they leave empty slots at
+        // the top of the column and the gem stack settles down
+        // onto the remaining puyos.
+        // Nine gems fill the column: +300 points, the gems are
+        // collected and a fresh column of puyos drops in, so extra
+        // bombs keep hitting the new column. If the left puyos run
+        // out short of nine gems, the gems are collected with no
+        // bonus and a fresh column drops in just the same. The ones
+        // digit is the row counted from the top to clear in the
+        // right column,
+        // which refills. E.g. +23 drops 2 bombs and clears right 3rd;
+        // total 5 + 9 carries to 14, so 1 bomb + right 9th; 67 + 45 =
+        // 112 puts 4 + carry 1 = 5 into the tens, so 5 bombs + right
+        // 5th. Subtracting never drops a bomb (the tens place
+        // decreases); only the right row is judged. After a judgement
+        // the beads stay put and the current total becomes the new
+        // baseline; while it is unchanged, nothing is judged again.
+        var baseTotal = 0;
+        var lastDelta = 0; // added number judged most recently (signed)
+        var lastInput = [0, 0]; // judged most recently [bomb rows, right row]
+        var cyclesCompleted = 0; // times the gems filled the left column
+        var bombWaiting = true; // a bomb is waiting in the lane above
+        var lastCarry = 0; // 1 when that judgement included a carry/borrow
+        var judged = false;
+        var returnedToBase = false; // beads moved back to the baseline
+        var boardPointers = {}; // pointerIds currently touching the soroban
+        var audioCtx = null;
+
+        function sleep(ms) { return new Promise(function (res) { setTimeout(res, ms); }); }
+        function randColor() { return Math.floor(Math.random() * COLORS.length); }
+        function totalValue() {
+          return digits[0] * 100 + digits[1] * 10 + digits[2];
+        }
+        function deltaValue() {
+          // The number added this time (negative when subtracting).
+          return totalValue() - baseTotal;
+        }
+        function carryValue() {
+          // 1 when adding this number carries from the ones into the
+          // tens (or, subtracting, borrows from the tens); else 0.
+          var d = deltaValue();
+          if (d === 0) return 0;
+          var ao = Math.abs(d) % 10;
+          var baseOnes = ((baseTotal % 10) + 10) % 10;
+          if (d > 0) return baseOnes + ao >= 10 ? 1 : 0;
+          return baseOnes - ao < 0 ? 1 : 0;
+        }
+        function missedCarryAmount() {
+          // Level 1 is ones-place addition. When the ones digit has
+          // wrapped past 9 but the tens (and hundreds) have not gone
+          // up -- e.g. baseline ones 9, ones set to 1 for +2 while
+          // the tens stays put -- the total sits 10 below the
+          // intended sum, so the delta reads as (added - 10), a
+          // negative number from -9 to -1 with the higher digits
+          // unchanged and the ones digit below the baseline ones.
+          // Return the intended added number (1..9) in that shape,
+          // else 0. The tens column then flashes and judgement
+          // waits until the tens is raised by 1, which makes the
+          // delta the intended addition again (9 + 2 = 11: 1 bomb
+          // + right 2nd). Restoring the ones to the baseline also
+          // cancels the hint.
+          if (judged) return 0;
+          var d = deltaValue();
+          if (d < -9 || d > -1) return 0;
+          if (Math.floor(totalValue() / 10) !==
+              Math.floor(baseTotal / 10)) return 0;
+          var baseOnes = ((baseTotal % 10) + 10) % 10;
+          if (digits[2] >= baseOnes) return 0;
+          return d + 10;
+        }
+        function inputDigits() {
+          // [bomb count, right row]: for an addition, the tens digit
+          // of the added number plus any carry into the tens (so 9 +
+          // carry drops 10 bombs, clearing the whole left column and
+          // sending the last one to the floor); the ones digit is the
+          // right row from the top. Subtracting drops 0 bombs.
+          var d = deltaValue();
+          var a = Math.abs(d);
+          var ao = a % 10;
+          var at = Math.floor(a / 10) % 10;
+          return [d > 0 ? at + carryValue() : 0, ao];
+        }
+        function leftCount() {
+          var n = 0;
+          for (var i = 0; i < puyos.length; i++) {
+            if (puyos[i].col === 0) n++;
+          }
+          return n;
+        }
+        function updateGemLabel() {
+          colLabelEls[0].textContent = "ダイヤ" + gems.length + "/9";
+        }
+        function bombTargetsFor(steps) {
+          // The topmost left puyos the bomb will eat, top first.
+          return puyos
+            .filter(function (p) { return p.col === 0; })
+            .sort(function (a, b) { return b.row - a.row; })
+            .slice(0, Math.max(0, steps));
+        }
+        function updateBombLabel() {
+          bombEl.setAttribute("aria-label",
+            "爆弾。上から落ちて、ダイヤモンドをスルーして左の列の一番上のぷよに当たると、爆弾は消えて、上からダイヤモンドが落ちてきて積み重なります。左の列はあと" +
+            leftCount() + "こ、ダイヤモンドは" + gems.length + "/9個");
+        }
+        function placeWaitingBomb() {
+          // Between judgements one bomb waits in the lane above the
+          // field, ready to fall; it never sits on the left stack.
+          bombWaiting = true;
+          bombEl.classList.remove("armed", "dropping", "exploding");
+          bombEl.style.transition = "none";
+          bombEl.style.opacity = "1";
+          bombEl.style.top = puyoTop(ROWS);
+          bombBadgeEl.textContent = "";
+          updateBombLabel();
+          void bombEl.offsetHeight;
+          bombEl.style.transition = "";
+          bombEl.style.transitionDuration = "";
+          bombEl.style.transitionTimingFunction = "";
+        }
+        function respawnWaitingBomb() {
+          // After the last bomb has exploded, the next one drops into
+          // the waiting lane from above.
+          bombWaiting = true;
+          bombEl.classList.remove("armed", "dropping", "exploding");
+          bombEl.style.transition = "none";
+          bombEl.style.opacity = "1";
+          bombEl.style.top = puyoTop(ROWS + 1);
+          bombBadgeEl.textContent = "";
+          updateBombLabel();
+          void bombEl.offsetHeight;
+          bombEl.style.transition = "";
+          bombEl.style.transitionDuration = "300ms";
+          bombEl.style.transitionTimingFunction =
+            "cubic-bezier(.3, .9, .4, 1.15)";
+          bombEl.style.top = puyoTop(ROWS);
+        }
+        function coordValid() {
+          // Something clears when a bomb has a left puyo to hit (a
+          // full gem column renews into fresh puyos first) or the
+          // right row is 1..9. Adding exactly 100 clears nothing;
+          // only the baseline updates.
+          var inp = inputDigits();
+          return (inp[0] > 0 && (leftCount() > 0 || gems.length >= ROWS)) ||
+            inp[1] !== 0;
+        }
+        function formatDelta(d) {
+          return (d >= 0 ? "+" : "-") + Math.abs(d);
+        }
+        function formatTotal() {
+          return ("00" + totalValue()).slice(-3);
+        }
+        function formatJudgement(inp, delta) {
+          // e.g. "爆弾2個↓・右3段目", "右9段目・爆弾は落ちてこない".
+          var parts = [];
+          if (inp[0] > 0) parts.push("爆弾" + inp[0] + "個↓");
+          if (inp[1] > 0) parts.push("右" + inp[1] + "段目");
+          else if (inp[0] > 0) parts.push("右はそのまま");
+          if (inp[0] === 0 && inp[1] > 0) {
+            parts.push(delta < 0 ? "爆弾は落ちてこない" : "爆弾はそのまま");
+          }
+          return parts.join("・") || "消える段なし";
+        }
+        function carryLabel(delta, carry) {
+          if (!carry) return "";
+          return delta >= 0 ? "繰り上がり" : "繰り下がり";
+        }
+        function puyoLabel(p) {
+          return (p.col === 0 ? "左の列" : "右の列") + " 上から" +
+            (ROWS - p.row) + "段目 " + COLORS[p.color].name + "のぷよ";
+        }
+
+        /* ---------- puyo field ---------- */
+        function puyoTop(row) {
+          // row 0 = bottom (9段目), row 8 = top (1段目); display row 0 is
+          // the bomb lane above the columns, so row 9 sits in the lane
+          // and row >= 10 spawns above the field.
+          return "calc(" + (ROWS - row) + " * var(--cell) + 2.5px)";
+        }
+        function createPuyo(color, col, row, displayRow) {
+          var el = document.createElement("div");
+          el.className = "puyo c" + color;
+          el.style.left = "calc(" + (col * 50) + "% + 5px)";
+          el.style.top = puyoTop(displayRow == null ? row : displayRow);
+          el.dataset.col = col;
+          el.dataset.row = ROWS - row; // row counted from the top
+          el.dataset.color = color;
+          el.setAttribute("aria-label",
+            (col === 0 ? "左の列" : "右の列") + " 上から" + (ROWS - row) +
+            "段目 " + COLORS[color].name + "のぷよ");
+          el.innerHTML =
+            '<span class="eye l"></span><span class="eye r"></span>' +
+            '<span class="mark">' + COLORS[color].mark + "</span>";
+          var p = { id: nextId++, color: color, col: col, row: row, el: el };
+          fieldEl.insertBefore(el, scorePopEl);
+          return p;
+        }
+        function createGem(row, displayRow) {
+          var el = document.createElement("div");
+          el.className = "gem" + (displayRow == null ? " placed" : "");
+          el.style.top = puyoTop(displayRow == null ? row : displayRow);
+          el.style.setProperty("--tilt",
+            [-3, 2, -1, 3, -2, 1, -3, 2, 0][gems.length % ROWS] + "deg");
+          var g = { id: nextId++, row: row, el: el };
+          refreshGem(g);
+          fieldEl.insertBefore(el, scorePopEl);
+          return g;
+        }
+        function refreshGem(g) {
+          g.el.dataset.row = ROWS - g.row; // row counted from the top
+          g.el.setAttribute("aria-label",
+            "黄色のダイヤモンド 左の列 上から" +
+            (ROWS - g.row) + "段目");
+        }
+        function buildField() {
+          for (var i = 0; i < puyos.length; i++) puyos[i].el.remove();
+          for (var gi = 0; gi < gems.length; gi++) gems[gi].el.remove();
+          puyos = [];
+          gems = [];
+          fieldEl.classList.remove("fast-stack");
+          for (var col = 0; col < COLS; col++) {
+            for (var row = 0; row < ROWS; row++) {
+              puyos.push(createPuyo(randColor(), col, row));
+            }
+          }
+          placeWaitingBomb();
+          updateGemLabel();
+        }
+        function gridMap() {
+          var map = {};
+          for (var i = 0; i < puyos.length; i++) {
+            map[puyos[i].col + "," + puyos[i].row] = puyos[i];
+          }
+          return map;
+        }
+        function floodGroup(start, map, excluded) {
+          if (excluded && excluded[start.id]) return [];
+          var group = [];
+          var seen = {};
+          var stack = [start];
+          seen[start.id] = true;
+          while (stack.length) {
+            var p = stack.pop();
+            group.push(p);
+            var dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+            for (var d = 0; d < 4; d++) {
+              var q = map[(p.col + dirs[d][0]) + "," + (p.row + dirs[d][1])];
+              if (q && q.color === start.color && !seen[q.id] &&
+                  !(excluded && excluded[q.id])) {
+                seen[q.id] = true;
+                stack.push(q);
+              }
+            }
+          }
+          return group;
+        }
+        function findChainGroups() {
+          var map = gridMap();
+          var seen = {};
+          var groups = [];
+          for (var i = 0; i < puyos.length; i++) {
+            var p = puyos[i];
+            if (seen[p.id]) continue;
+            var g = floodGroup(p, map);
+            for (var j = 0; j < g.length; j++) seen[g[j].id] = true;
+            if (g.length >= 4) groups.push(g);
+          }
+          return groups;
+        }
+
+        /* ---------- preview / readouts ---------- */
+        // inputDigits() is [bomb rows, right row]. The bomb eats the
+        // topmost left puyos one at a time; the right target and its
+        // connected same-colour group preview together, excluding the
+        // puyos the bomb is about to eat.
+        var previewGroup = [];
+        var previewTargets = [];
+        var previewBombTargets = [];
+        function targetPuyos(map, rightRow) {
+          // rightRow is captured at judgement time; after the baseline
+          // moves, inputDigits() no longer holds the judged row.
+          if (rightRow == null) rightRow = inputDigits()[1];
+          var targets = [];
+          if (rightRow >= 1 && rightRow <= ROWS) {
+            var p = map["1," + (ROWS - rightRow)];
+            if (p) targets.push(p);
+          }
+          return targets;
+        }
+        function unionGroups(targets, map, excluded) {
+          var seen = {};
+          var union = [];
+          for (var i = 0; i < targets.length; i++) {
+            var g = floodGroup(targets[i], map, excluded);
+            for (var j = 0; j < g.length; j++) {
+              if (!seen[g[j].id]) {
+                seen[g[j].id] = true;
+                union.push(g[j]);
+              }
+            }
+          }
+          return union;
+        }
+        function renderPreview() {
+          previewGroup = [];
+          previewTargets = [];
+          previewBombTargets = [];
+          var carryWait = missedCarryAmount();
+          var active = !judged &&
+            (state === "playing" || state === "resolving");
+          // While a carry is missing, preview what raising the tens
+          // will judge (1 bomb + the intended ones row), flash the
+          // tens column, and hold judgement (scheduleAutoClear).
+          var inp = carryWait && active ? [1, carryWait] : inputDigits();
+          var valid = (coordValid() || (carryWait && active)) && active;
+          colEls[1].classList.toggle("carry-blink", !!(carryWait && active));
+          placeTensEl.classList.toggle("carry-blink", !!(carryWait && active));
+          if (active) previewBombTargets = bombTargetsFor(inp[0]);
+          if (valid) {
+            var map = gridMap();
+            var excluded = {};
+            for (var b = 0; b < previewBombTargets.length; b++) {
+              excluded[previewBombTargets[b].id] = true;
+            }
+            previewTargets = targetPuyos(map, inp[1]);
+            previewGroup = unionGroups(previewTargets, map, excluded);
+            if (previewTargets.length === 0 &&
+                previewBombTargets.length === 0) valid = false;
+          }
+          for (var i = 0; i < puyos.length; i++) {
+            var p = puyos[i];
+            p.el.classList.toggle("in-group", previewGroup.indexOf(p) !== -1);
+            p.el.classList.toggle("is-target", previewTargets.indexOf(p) !== -1);
+            p.el.classList.toggle("bomb-target",
+              previewBombTargets.indexOf(p) !== -1);
+            p.el.dataset.row = ROWS - p.row;
+            p.el.setAttribute("aria-label", puyoLabel(p));
+          }
+          colHighlightEls[0].classList.toggle("show",
+            valid && inp[0] > 0);
+          colHighlightEls[1].classList.toggle("show", valid && inp[1] > 0);
+          colLabelEls[0].classList.toggle("on", valid && inp[0] > 0);
+          colLabelEls[1].classList.toggle("on", valid && inp[1] > 0);
+          for (var r = 1; r <= ROWS; r++) {
+            rowLabelEls[r].classList.toggle("on", valid && inp[1] === r);
+          }
+          if (bombWaiting) {
+            bombEl.classList.toggle("armed", valid && inp[0] > 0);
+            bombBadgeEl.textContent =
+              valid && inp[0] > 1 ? "×" + inp[0] : "";
+          }
+          updateGemLabel();
+          updateBombLabel();
+
+          // The big number is the number added this time (e.g. +23);
+          // what it does (bomb rows + right row, carry included), the
+          // soroban total and the left remainder sit alongside.
+          var total = formatTotal();
+          var delta = deltaValue();
+          var judgedShown = judged &&
+            (state === "playing" || state === "resolving");
+          var pendingNoClear = !judged && delta !== 0 && !coordValid() &&
+            !carryWait &&
+            (state === "playing" || state === "resolving");
+          coordNumEl.classList.toggle("valid", valid || pendingNoClear);
+          coordNumEl.classList.toggle("judged", judgedShown);
+          if (judgedShown) {
+            var lastNoClear = lastInput[0] === 0 && lastInput[1] === 0;
+            var lastCarryText = carryLabel(lastDelta, lastCarry);
+            coordNumEl.textContent = formatDelta(lastDelta);
+            coordMainEl.textContent = lastNoClear
+              ? formatDelta(lastDelta) + "・消える段なし済"
+              : formatDelta(lastDelta) +
+                (lastCarryText ? " " + lastCarryText + "→" : "→") +
+                formatJudgement(lastInput, lastDelta) + "済";
+            coordSubEl.textContent =
+              "そろばん合計" + total + "のまま・左あと" + leftCount() +
+              "こ・ダイヤ" + gems.length + "/9。続けて足して次の数を打ってね";
+          } else if (carryWait && active) {
+            var baseOnes = ((baseTotal % 10) + 10) % 10;
+            coordNumEl.textContent = formatDelta(carryWait);
+            coordMainEl.textContent = "繰り上げ忘れ？ 十の位を1上げてね";
+            coordSubEl.textContent =
+              "1の位" + baseOnes + "+" + carryWait +
+              "は繰り上がりだよ。十の位を1上げると合計" +
+              (baseTotal + carryWait) + "になって、爆弾1個と右" +
+              carryWait + "段目で判定するよ（点滅中は待ってるよ）";
+          } else if (valid) {
+            var carryText = carryLabel(delta, carryValue());
+            coordNumEl.textContent = formatDelta(delta);
+            coordMainEl.textContent =
+              "今回 " + formatDelta(delta) +
+              (carryText ? " " + carryText + "→" : "→") +
+              formatJudgement(inp, delta);
+            var bombHits =
+              (leftCount() > 0 || gems.length >= ROWS) ? inp[0] : 0;
+            var fullNote = inp[0] > 0 && leftCount() > 0 &&
+              inp[0] >= leftCount()
+              ? (gems.length + leftCount() >= ROWS
+                ? "・ダイヤモンド満タンで新しい列"
+                : "・左が空になって新しい列")
+              : "";
+            coordSubEl.textContent =
+              "消えるのは全部で" + (bombHits + previewGroup.length) +
+              "こ・左あと" + leftCount() + "こ・ダイヤ" + gems.length +
+              "/9" + fullNote + "／そろばん合計" + total +
+              "・指を離して待つと消える";
+          } else if (pendingNoClear) {
+            coordNumEl.textContent = formatDelta(delta);
+            if (inp[0] > 0 && leftCount() === 0) {
+              coordMainEl.textContent =
+                "今回 " + formatDelta(delta) + " ・ 左のぷよがないよ";
+              coordSubEl.textContent =
+                "当たるぷよがないよ。指を離して待つと基準だけ更新";
+            } else {
+              coordMainEl.textContent =
+                "今回 " + formatDelta(delta) + " ・ 消える段なし";
+              coordSubEl.textContent =
+                "そろばん合計" + total + "。指を離して待つと基準だけ更新するよ";
+            }
+          } else if (returnedToBase &&
+                     (state === "playing" || state === "resolving")) {
+            coordNumEl.textContent = "+0";
+            coordMainEl.textContent = "入力0・基準に戻ったよ";
+            coordSubEl.textContent =
+              "そろばん合計" + total + "のまま。珠を動かすと次の足し算になるよ";
+          } else {
+            coordNumEl.textContent = "+0";
+            coordMainEl.textContent = "十の位で爆弾、一の位で右の段";
+            coordSubEl.textContent =
+              "そろばん合計" + total +
+              " ・ 左あと" + leftCount() + "こ・ダイヤ" + gems.length +
+              "/9、百の位は繰り上がり用";
+          }
+        }
+        function renderHud() {
+          scoreEl.textContent = score.toLocaleString("ja-JP");
+          maxChainEl.textContent = maxChain;
+          clearedEl.textContent = clearedCount;
+          var sec = Math.max(0, Math.ceil(remainMs / 1000));
+          timeEl.textContent = Math.floor(sec / 60) + ":" +
+            ("0" + (sec % 60)).slice(-2);
+          timeEl.classList.toggle("danger",
+            sec <= 10 && (state === "playing" || state === "resolving"));
+        }
+        function showBanner(big, sub) {
+          bannerBigEl.textContent = big;
+          bannerSubEl.textContent = sub || "";
+          bannerEl.className = "banner";
+          void bannerEl.offsetWidth;
+          bannerEl.classList.add("show");
+        }
+        function showScorePop(text) {
+          scorePopEl.textContent = text;
+          scorePopEl.classList.remove("show");
+          void scorePopEl.offsetWidth;
+          scorePopEl.classList.add("show");
+        }
+
+        /* ---------- soroban rendering ---------- */
+        // Bead rest positions (% of board height). Beam sits at 36%.
+        function fiveTop(on) { return on ? 18.5 : 4; }
+        function oneTop(index, active) {
+          return (active ? 37.5 : 46.5) + index * 12;
+        }
+        function renderSoroban(drag) {
+          for (var col = 0; col < SORO_COLS; col++) {
+            var d = digits[col];
+            var fiveOn = d >= 5;
+            var ones = d % 5;
+            var fiveEl = beadEls[col].five;
+            fiveEl.style.top = fiveTop(fiveOn) + "%";
+            fiveEl.classList.toggle("active", fiveOn);
+            fiveEl.classList.remove("dragging");
+            for (var i = 0; i < 4; i++) {
+              var el = beadEls[col].ones[i];
+              el.style.top = oneTop(i, i < ones) + "%";
+              el.classList.toggle("active", i < ones);
+              el.classList.remove("dragging");
+            }
+          }
+          if (drag && drag.offsetPx !== 0) {
+            for (var m = 0; m < drag.moving.length; m++) {
+              var mv = drag.moving[m];
+              var el2 = mv.kind === "five"
+                ? beadEls[drag.col].five
+                : beadEls[drag.col].ones[mv.index];
+              var base = mv.kind === "five"
+                ? fiveTop(digits[drag.col] >= 5)
+                : oneTop(mv.index, mv.index < digits[drag.col] % 5);
+              el2.classList.add("dragging");
+              el2.style.top = "calc(" + base + "% + " + drag.offsetPx + "px)";
+            }
+          } else if (drag) {
+            for (var m2 = 0; m2 < drag.moving.length; m2++) {
+              var mv2 = drag.moving[m2];
+              var el3 = mv2.kind === "five"
+                ? beadEls[drag.col].five
+                : beadEls[drag.col].ones[mv2.index];
+              el3.classList.add("dragging");
+            }
+          }
+        }
+        function renderAll() {
+          renderSoroban(null);
+          renderPreview();
+          renderHud();
+        }
+
+        /* ---------- sound & vibration ---------- */
+        function ensureAudio() {
+          if (!audioCtx) {
+            try {
+              audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            } catch (e) { audioCtx = null; }
+          }
+          if (audioCtx && audioCtx.state === "suspended") audioCtx.resume();
+        }
+        function clickSound(count, baseFreq) {
+          if (!soundOn || !audioCtx) return;
+          var n = Math.max(1, Math.min(4, count || 1));
+          for (var i = 0; i < n; i++) {
+            (function (idx) {
+              var t = audioCtx.currentTime + idx * 0.035;
+              var osc = audioCtx.createOscillator();
+              var g = audioCtx.createGain();
+              osc.type = "square";
+              osc.frequency.setValueAtTime((baseFreq || 1500) + idx * 180, t);
+              osc.frequency.exponentialRampToValueAtTime(700, t + 0.045);
+              g.gain.setValueAtTime(0.06, t);
+              g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+              osc.connect(g).connect(audioCtx.destination);
+              osc.start(t);
+              osc.stop(t + 0.07);
+            })(i);
+          }
+        }
+        function tone(freq, dur, type, gain, delay, slideTo) {
+          if (!soundOn || !audioCtx) return;
+          var t = audioCtx.currentTime + (delay || 0);
+          var osc = audioCtx.createOscillator();
+          var g = audioCtx.createGain();
+          osc.type = type || "triangle";
+          osc.frequency.setValueAtTime(freq, t);
+          if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+          g.gain.setValueAtTime(gain || 0.13, t);
+          g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+          osc.connect(g).connect(audioCtx.destination);
+          osc.start(t);
+          osc.stop(t + dur + 0.02);
+        }
+        function sfx(name, chain) {
+          if (!soundOn) return;
+          ensureAudio();
+          if (name === "pon") {
+            var base = 620 * Math.pow(1.18, Math.min((chain || 1) - 1, 5));
+            tone(base, 0.2, "sine", 0.2, 0, base * 0.32);
+            tone(base * 1.5, 0.14, "triangle", 0.1, 0.02, base * 0.5);
+          } else if (name === "chain") {
+            var notes = [784, 988, 1319, 1568];
+            var start = Math.min(Math.max((chain || 2) - 2, 0), 1);
+            for (var i = 0; i < 3; i++) {
+              tone(notes[start + i], 0.18, "triangle", 0.14, i * 0.06);
+            }
+          } else if (name === "boom") {
+            tone(170, 0.34, "sine", 0.26, 0, 38);
+            tone(90, 0.4, "triangle", 0.2, 0.01, 34);
+            tone(520, 0.09, "square", 0.05, 0, 140);
+          } else if (name === "gem") {
+            tone(1319, 0.16, "sine", 0.09, 0.02);
+            tone(1760, 0.18, "sine", 0.08, 0.07);
+            tone(2217, 0.22, "sine", 0.06, 0.12);
+          } else if (name === "full") {
+            var notes2 = [784, 988, 1319, 1568, 2093];
+            for (var k = 0; k < notes2.length; k++) {
+              tone(notes2[k], 0.22, "triangle", 0.13, k * 0.07);
+            }
+          } else if (name === "over") {
+            tone(659, 0.22, "triangle", 0.14);
+            tone(784, 0.22, "triangle", 0.14, 0.18);
+            tone(1047, 0.4, "triangle", 0.15, 0.36);
+          } else if (name === "start") {
+            tone(523, 0.16, "triangle", 0.13);
+            tone(784, 0.2, "triangle", 0.13, 0.12);
+          }
+        }
+        function buzz(pattern) {
+          if (navigator.vibrate) { try { navigator.vibrate(pattern); } catch (e) {} }
+        }
+
+        /* ---------- bead manipulation (real soroban rules) ---------- */
+        function inputAllowed() {
+          return state === "playing" || state === "resolving";
+        }
+        function setDigit(col, newDigit, beadCount) {
+          if (!inputAllowed()) return;
+          newDigit = Math.max(0, Math.min(9, newDigit));
+          if (digits[col] === newDigit) { renderAll(); return; }
+          digits[col] = newDigit;
+          judged = false; // moved beads are a fresh input
+          returnedToBase = deltaValue() === 0; // back at the baseline total
+          ensureAudio();
+          clickSound(beadCount || 1, newDigit >= 5 ? 1300 : 1600);
+          buzz(10);
+          renderAll();
+          scheduleAutoClear();
+        }
+        function cancelAutoClear() {
+          if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; }
+          pendingAutoClear = false;
+          autoBarEl.classList.remove("show");
+          autoBarEl.style.transition = "none";
+          autoBarEl.style.width = "0";
+        }
+        // Flicking the beads is the only input. The added number
+        // (current total minus baseline total) is judged only once input
+        // settles: the finger is off the soroban and the beads have been
+        // stable for AUTO_CLEAR_MS. Touching or moving a bead resets the
+        // wait, so an intermediate total mid-addition (e.g. 5 on the way
+        // to 6, or a carry half-entered) is never judged. Returning the
+        // total to the baseline makes the added number 0 and cancels; a
+        // total unchanged since the last judgement is never re-judged.
+        // An added number whose judged rows are both 0 clears nothing
+        // and only updates the baseline.
+        function boardTouched() {
+          for (var id in boardPointers) return true;
+          return false;
+        }
+        function scheduleAutoClear() {
+          cancelAutoClear();
+          if (deltaValue() === 0 || judged) return;
+          // A missing carry flashes the tens column and waits: no
+          // judgement until the tens is raised (or the ones is
+          // restored to the baseline).
+          if (missedCarryAmount() > 0) return;
+          if (state !== "playing" && state !== "resolving") return;
+          if (boardTouched() || gesture) return; // resumes on release
+          autoBarEl.classList.add("show");
+          void autoBarEl.offsetWidth;
+          autoBarEl.style.transition = "width " + AUTO_CLEAR_MS + "ms linear";
+          autoBarEl.style.width = "100%";
+          autoTimer = setTimeout(function () {
+            autoTimer = null;
+            autoBarEl.classList.remove("show");
+            autoBarEl.style.transition = "none";
+            autoBarEl.style.width = "0";
+            if (deltaValue() === 0 || judged || boardTouched()) return;
+            if (missedCarryAmount() > 0) return;
+            if (state === "playing") {
+              if (coordValid()) doClear();
+              else commitNoClear();
+            } else if (state === "resolving") pendingAutoClear = true;
+          }, AUTO_CLEAR_MS);
+        }
+        function tapBead(col, kind, index) {
+          var d = digits[col];
+          var fiveOn = d >= 5;
+          var ones = d % 5;
+          if (kind === "five") {
+            setDigit(col, fiveOn ? ones : ones + 5, 1);
+          } else if (index < ones) {
+            // lowering an active one-bead drops it and everything below it
+            setDigit(col, (fiveOn ? 5 : 0) + index, ones - index);
+          } else {
+            // raising an inactive one-bead lifts it and everything above it
+            setDigit(col, (fiveOn ? 5 : 0) + index + 1, index + 1 - ones);
+          }
+        }
+
+        // Finger-following drag: the bead group that would move follows the
+        // finger (clamped to its travel), and on release it either snaps to
+        // the new position or springs back, based on distance / flick speed.
+        var gesture = null;
+        boardEl.addEventListener("pointerdown", function (e) {
+          if (!inputAllowed()) return;
+          // Any finger on the soroban holds the judgement wait.
+          boardPointers[e.pointerId] = true;
+          cancelAutoClear();
+          var el = e.target.closest ? e.target.closest(".bead") : null;
+          if (!el || gesture) return;
+          e.preventDefault();
+          ensureAudio();
+          var col = +el.dataset.col;
+          var kind = el.dataset.kind;
+          var index = +el.dataset.index;
+          var d = digits[col];
+          var fiveOn = d >= 5;
+          var ones = d % 5;
+          var boardH = boardEl.clientHeight || 240;
+          var moving = [];
+          var dir, travelPx, newDigit;
+          if (kind === "five") {
+            moving.push({ kind: "five", index: 0 });
+            dir = fiveOn ? -1 : 1;               // toward the beam / away
+            travelPx = 0.145 * boardH;
+            newDigit = fiveOn ? ones : ones + 5;
+          } else if (index < ones) {
+            for (var i = index; i < ones; i++) moving.push({ kind: "one", index: i });
+            dir = 1;                              // drag down to lower
+            travelPx = 0.09 * boardH;
+            newDigit = (fiveOn ? 5 : 0) + index;
+          } else {
+            for (var j = ones; j <= index; j++) moving.push({ kind: "one", index: j });
+            dir = -1;                             // drag up to raise
+            travelPx = 0.09 * boardH;
+            newDigit = (fiveOn ? 5 : 0) + index + 1;
+          }
+          gesture = {
+            id: e.pointerId,
+            col: col, kind: kind, index: index,
+            moving: moving, dir: dir, travelPx: travelPx, newDigit: newDigit,
+            startY: e.clientY, startT: performance.now(),
+            offsetPx: 0,
+            samples: [{ y: e.clientY, t: performance.now() }]
+          };
+          try { boardEl.setPointerCapture(e.pointerId); } catch (err) {}
+          renderSoroban(gesture);
+        });
+        boardEl.addEventListener("pointermove", function (e) {
+          if (!gesture || e.pointerId !== gesture.id) return;
+          e.preventDefault();
+          var dy = e.clientY - gesture.startY;
+          var lo = gesture.dir > 0 ? 0 : -gesture.travelPx;
+          var hi = gesture.dir > 0 ? gesture.travelPx : 0;
+          gesture.offsetPx = Math.max(lo, Math.min(hi, dy));
+          gesture.samples.push({ y: e.clientY, t: performance.now() });
+          if (gesture.samples.length > 8) gesture.samples.shift();
+          renderSoroban(gesture);
+        });
+        function endGesture(e) {
+          if (!gesture || e.pointerId !== gesture.id) {
+            // A finger that was only resting on the board: lifting it lets
+            // the judgement wait run again (unless the number is judged).
+            if (boardPointers[e.pointerId]) {
+              delete boardPointers[e.pointerId];
+              if (!boardTouched() && !gesture) scheduleAutoClear();
+            }
+            return;
+          }
+          var g = gesture;
+          gesture = null;
+          delete boardPointers[e.pointerId];
+          if (e.type !== "pointerup") { renderAll(); scheduleAutoClear(); return; }
+          var totalDy = e.clientY - g.startY;
+          var duration = performance.now() - g.startT;
+          // Flick velocity from the oldest sample within the last ~90ms.
+          var now = performance.now();
+          var ref = g.samples[0];
+          for (var i = 0; i < g.samples.length; i++) {
+            if (now - g.samples[i].t <= 90) { ref = g.samples[i]; break; }
+          }
+          var dt = Math.max(1, now - ref.t);
+          var velocity = (e.clientY - ref.y) / dt; // px per ms
+          var travelled = g.offsetPx * g.dir;      // px in the commit direction
+          if (Math.abs(totalDy) < 8 && duration < 500) {
+            tapBead(g.col, g.kind, g.index);
+          } else if (travelled >= g.travelPx * 0.42 ||
+                     (velocity * g.dir > 0.45 && travelled > 3)) {
+            setDigit(g.col, g.newDigit, g.moving.length);
+          } else {
+            renderAll(); // springs back to the rest position
+            scheduleAutoClear();
+          }
+        }
+        boardEl.addEventListener("pointerup", endGesture);
+        boardEl.addEventListener("pointercancel", endGesture);
+        // A resting finger released outside the board still ends the hold.
+        window.addEventListener("pointerup", function (e) {
+          if (boardPointers[e.pointerId] && (!gesture || gesture.id !== e.pointerId)) {
+            delete boardPointers[e.pointerId];
+            if (!boardTouched() && !gesture) scheduleAutoClear();
+          }
+        });
+        window.addEventListener("pointercancel", function (e) {
+          if (boardPointers[e.pointerId] && (!gesture || gesture.id !== e.pointerId)) {
+            delete boardPointers[e.pointerId];
+            if (!boardTouched() && !gesture) scheduleAutoClear();
+          }
+        });
+        // Keyboard activation of a focused bead (Enter/Space) fires click with detail 0.
+        boardEl.addEventListener("click", function (e) {
+          if (e.detail !== 0) return;
+          var el = e.target.closest ? e.target.closest(".bead") : null;
+          if (el && inputAllowed()) {
+            tapBead(+el.dataset.col, el.dataset.kind, +el.dataset.index);
+          }
+        });
+        boardEl.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+
+        function commitNoClear() {
+          // Judged rows are both 0: nothing clears, the current total
+          // simply becomes the new baseline.
+          if (state !== "playing" || deltaValue() === 0 || judged) return;
+          if (missedCarryAmount() > 0) return;
+          cancelAutoClear();
+          lastDelta = deltaValue();
+          lastInput = [0, 0]; // nothing cleared (e.g. left already empty)
+          lastCarry = carryValue();
+          baseTotal = totalValue();
+          judged = true;
+          returnedToBase = false;
+          renderAll();
+        }
+
+        /* ---------- clear / fall / chain ---------- */
+        function clearGroup(group, chain, token) {
+          var gained = group.length * 10 * chain;
+          score += gained;
+          clearedCount += group.length;
+          maxChain = Math.max(maxChain, chain);
+          for (var i = 0; i < group.length; i++) {
+            group[i].el.classList.remove("in-group", "is-target", "bomb-target");
+            group[i].el.classList.add("popping");
+          }
+          sfx("pon", chain);
+          if (chain >= 2) {
+            showBanner(chain + "連鎖！", "+" + gained + "点");
+            sfx("chain", chain);
+          } else {
+            showScorePop("+" + gained);
+          }
+          buzz(chain >= 2 ? [30, 40, 30, 40, 50] : [25, 30, 25]);
+          renderHud();
+          return sleep(390).then(function () {
+            if (token !== runToken) return false;
+            var gone = {};
+            for (var i = 0; i < group.length; i++) {
+              gone[group[i].id] = true;
+              group[i].el.remove();
+            }
+            puyos = puyos.filter(function (p) { return !gone[p.id]; });
+            // Only a puyo erased by a bomb becomes a gem. Left
+            // puyos cleared by a group or chain simply disappear:
+            // no gem drops in for them, so that many slots of the
+            // left column are left empty at the top and the gems
+            // already stacked settle down onto the remaining puyos
+            // (fallAndRefill settles the rows).
+            updateGemLabel();
+            updateBombLabel();
+            return fallAndRefill(token);
+          });
+        }
+        function fallAndRefill(token) {
+          for (var col = 0; col < COLS; col++) {
+            var remaining = puyos
+              .filter(function (p) { return p.col === col; })
+              .sort(function (a, b) { return a.row - b.row; });
+            var baseRow = 0; // left puyos settle under the gems
+            for (var i = 0; i < remaining.length; i++) {
+              remaining[i].row = baseRow + i;
+            }
+            // Only the right column refills from above; the left
+            // puyos settle to the bottom under the gem stack. A
+            // waiting bomb stays in its lane and a spent bomb
+            // stays gone until the resolve finishes.
+            if (col === 1) {
+              var need = ROWS - remaining.length;
+              for (var k = 0; k < need; k++) {
+                var targetRow = remaining.length + k;
+                var p = createPuyo(randColor(), col, targetRow, ROWS + k);
+                puyos.push(p);
+              }
+            }
+          }
+          // Gems rest on top of the remaining left puyos, oldest
+          // just above them, newest at the top of the stack. When
+          // a group or chain has cleared left puyos without making
+          // gems, the stack sits lower and the empty slots are at
+          // the top of the column.
+          var leftRemaining = leftCount();
+          for (var gi0 = 0; gi0 < gems.length; gi0++) {
+            gems[gi0].row = leftRemaining + gi0;
+            refreshGem(gems[gi0]);
+          }
+          // Force layout so the spawn position is the transition start.
+          void fieldEl.offsetHeight;
+          requestAnimationFrame(function () {
+            requestAnimationFrame(function () {
+              for (var i = 0; i < puyos.length; i++) {
+                puyos[i].el.style.top = puyoTop(puyos[i].row);
+              }
+              for (var gi = 0; gi < gems.length; gi++) {
+                gems[gi].el.style.top = puyoTop(gems[gi].row);
+              }
+            });
+          });
+          renderPreview();
+          return sleep(560).then(function () {
+            for (var gi2 = 0; gi2 < gems.length; gi2++) {
+              gems[gi2].el.classList.remove("falling");
+            }
+            return token === runToken;
+          });
+        }
+        function bombPhase(steps, totalSteps, token) {
+          // One bomb per +1 into the tens: each bomb falls from above
+          // the field like a puyo, passes straight through the gems
+          // stacked at the top of the left column, lands on the
+          // topmost left puyo below them and disappears. A gem of
+          // that puyo's colour then drops in from above and lands on
+          // top of the gem stack while the gems below drop one row
+          // into the space the puyo left, so the stack grows
+          // downward over the remaining puyos. The next bomb falls
+          // from the top again and passes through the taller stack.
+          // When the ninth gem fills the column, or the left puyos
+          // run out short of nine gems, and bombs remain, the gems
+          // are collected, a fresh puyo column drops in and the
+          // remaining bombs hit that.
+          if (steps <= 0) {
+            bombBadgeEl.textContent = "";
+            return Promise.resolve(true);
+          }
+          bombWaiting = false;
+          var targets = bombTargetsFor(1);
+          var target = targets.length ? targets[0] : null;
+          var targetRow = target ? target.row : 0;
+          var cells = ROWS - targetRow + 1; // spawn one row above the lane
+          var speed = totalSteps >= 5 ? 0.62 : totalSteps >= 3 ? 0.8 : 1;
+          var fallMs = Math.max(170,
+            Math.round((150 + 120 * Math.sqrt(cells)) * speed));
+          var popMs = totalSteps >= 5 ? 95 : totalSteps >= 3 ? 140 : 240;
+          var gemMs = totalSteps >= 5 ? 170 : totalSteps >= 3 ? 240 : 380;
+          var boomEl = null;
+          bombBadgeEl.textContent = steps > 1 ? "×" + steps : "";
+          bombEl.classList.remove("armed", "exploding");
+          bombEl.classList.add("dropping");
+          bombEl.style.transition = "none";
+          bombEl.style.opacity = target && gems.length > 0 ? "0.72" : "1";
+          bombEl.style.top = puyoTop(ROWS + 1);
+          void bombEl.offsetHeight;
+          bombEl.style.transition = "";
+          bombEl.style.transitionDuration = fallMs + "ms";
+          bombEl.style.transitionTimingFunction =
+            "cubic-bezier(.55, .06, .85, .45)"; // gravity: speeds up
+          bombEl.style.top = puyoTop(targetRow);
+          return sleep(fallMs).then(function () {
+            if (token !== runToken) return false;
+            boomEl = document.createElement("div");
+            boomEl.className = "explosion";
+            boomEl.style.left = "2px";
+            boomEl.style.top = puyoTop(targetRow);
+            fieldEl.insertBefore(boomEl, scorePopEl);
+            bombEl.classList.remove("dropping");
+            bombEl.style.opacity = "1";
+            bombEl.classList.add("exploding"); // the bomb disappears too
+            bombBadgeEl.textContent = "";
+            if (target) {
+              target.el.classList.remove("bomb-target", "in-group", "is-target");
+              target.el.classList.add("popping");
+              score += 20;
+              clearedCount += 1;
+              maxChain = Math.max(maxChain, 1);
+            }
+            sfx("boom");
+            buzz(35);
+            renderHud();
+            return sleep(popMs);
+          }).then(function (ok) {
+            if (ok === false || token !== runToken) return false;
+            if (boomEl) boomEl.remove();
+            if (target) {
+              target.el.remove();
+              puyos = puyos.filter(function (p) { return p.id !== target.id; });
+              // A yellow diamond drops in from above
+              // and lands on top of the stack; the gems already
+              // there drop one row into the space the puyo left.
+              // The remaining puyos stay where they are, under the
+              // gems. The stack top is below the top of the column
+              // when a group or chain has left empty slots up there.
+              var gem = createGem(leftCount() + gems.length, ROWS + 1);
+              gem.el.classList.add("falling");
+              gem.el.style.transitionDuration = gemMs + "ms";
+              for (var gi = 0; gi < gems.length; gi++) {
+                gems[gi].row -= 1;
+                gems[gi].el.style.transitionDuration = gemMs + "ms";
+                gems[gi].el.style.top = puyoTop(gems[gi].row);
+                refreshGem(gems[gi]);
+              }
+              gems.push(gem);
+              void fieldEl.offsetHeight;
+              gem.el.style.top = puyoTop(gem.row);
+              sfx("gem");
+            }
+            bombEl.classList.remove("exploding");
+            bombEl.style.opacity = "0";
+            updateGemLabel();
+            updateBombLabel();
+            var proceed = function () {
+              if (token !== runToken) return false;
+              for (var gj = 0; gj < gems.length; gj++) {
+                gems[gj].el.classList.remove("falling");
+                gems[gj].el.style.transitionDuration = "";
+              }
+              if ((gems.length >= ROWS || leftCount() === 0) &&
+                  steps - 1 > 0) {
+                return renewGemColumn(token, steps - 1)
+                  .then(function (okRenew) {
+                    if (!okRenew || token !== runToken) return false;
+                    return bombPhase(steps - 1, totalSteps, token);
+                  });
+              }
+              return bombPhase(steps - 1, totalSteps, token);
+            };
+            // Let the gem land before the next bomb falls through it.
+            return target ? sleep(gemMs).then(proceed) : proceed();
+          });
+        }
+        function doClear() {
+          if (state !== "playing" || !coordValid() || judged) return;
+          if (missedCarryAmount() > 0) return;
+          var inp = inputDigits();
+          var steps = inp[0];
+          var rightRow = inp[1];
+          // Every bomb hits a puyo: when the column empties or fills
+          // with gems mid-phase it renews and the rest hit the new
+          // column, so the pop counts all of them.
+          var bombScore = steps * 20;
+          cancelAutoClear();
+          state = "resolving";
+          var token = runToken;
+          // No ご破算: the beads stay exactly as they are and the
+          // current total becomes the new baseline, so the next
+          // judgement counts only the number added from here, carry
+          // included (+23: 2 bombs + right 3rd; 5 + 9 = 14: 1 bomb
+          // + right 9th; 67 + 45 = 112: 5 bombs + right
+          // 5th). Capture the judgement before the baseline moves.
+          lastDelta = deltaValue();
+          lastInput = inp;
+          lastCarry = carryValue();
+          baseTotal = totalValue();
+          judged = true;
+          returnedToBase = false;
+          renderSoroban(null);
+          renderPreview();
+          if (steps >= 3) fieldEl.classList.add("fast-stack");
+          bombPhase(steps, steps, token).then(function (ok) {
+            fieldEl.classList.remove("fast-stack");
+            if (!ok || token !== runToken) return;
+            bombEl.style.transitionDuration = "";
+            bombEl.style.transitionTimingFunction = "";
+            if (bombScore > 0) showScorePop("爆弾 +" + bombScore);
+            var proceed = function () {
+              if (token !== runToken) return;
+              if (rightRow === 0) { finishResolve(); return; }
+              var map = gridMap();
+              var targets = targetPuyos(map, rightRow);
+              if (targets.length === 0) { finishResolve(); return; }
+              var group = unionGroups(targets, map, null);
+              var chain = 1;
+              var step = function (currentGroup) {
+                return clearGroup(currentGroup, chain, token)
+                  .then(function (ok2) {
+                    if (!ok2 || token !== runToken) return;
+                    var groups = findChainGroups();
+                    if (groups.length === 0) { finishResolve(); return; }
+                    chain += 1;
+                    var all = [];
+                    for (var i = 0; i < groups.length; i++) {
+                      all = all.concat(groups[i]);
+                    }
+                    return sleep(160).then(function () {
+                      if (token !== runToken) return;
+                      return step(all);
+                    });
+                  });
+              };
+              step(group);
+            };
+            if (rightRow > 0 && bombScore > 0) {
+              sleep(320).then(proceed);
+            } else {
+              proceed();
+            }
+          });
+        }
+        function renewGemColumn(token, highlightSteps) {
+          // Nine gems fill the left column: bonus, the gems sparkle
+          // away as they are collected, and a fresh column of puyos
+          // drops in from above so digging can start again. The
+          // column also renews when no left puyos remain but the
+          // gems are short of nine (some left puyos were cleared
+          // by groups/chains, which make no gems); then the gems
+          // are collected with no bonus, so the next bombs still
+          // have a column to hit.
+          var full = gems.length >= ROWS;
+          if (!full && leftCount() > 0) return Promise.resolve(true);
+          if (full) {
+            cyclesCompleted += 1;
+            score += 300;
+            showBanner("ダイヤモンド満タン！", "+300点・新しいぷよの列が落ちてくる");
+            sfx("full");
+          } else {
+            showBanner("新しいぷよの列！",
+              "ダイヤモンド" + gems.length + "個を集めたよ・ボーナスは満タンのときだけ");
+            sfx("gem");
+          }
+          buzz([40, 40, 40, 40, 70]);
+          renderHud();
+          bombWaiting = false;
+          bombEl.classList.remove("armed", "dropping", "exploding");
+          bombEl.style.opacity = "0";
+          bombBadgeEl.textContent = "";
+          for (var i = 0; i < gems.length; i++) {
+            gems[i].el.classList.add("collecting");
+          }
+          return sleep(560).then(function () {
+            if (token !== runToken) return false;
+            for (var gi = 0; gi < gems.length; gi++) gems[gi].el.remove();
+            gems = [];
+            updateGemLabel();
+            var newPuyos = [];
+            for (var row = 0; row < ROWS; row++) {
+              var p = createPuyo(randColor(), 0, row, row + ROWS);
+              puyos.push(p);
+              newPuyos.push(p);
+            }
+            if (highlightSteps > 0) {
+              var tops = newPuyos.slice()
+                .sort(function (a, b) { return b.row - a.row; })
+                .slice(0, Math.min(highlightSteps, ROWS));
+              for (var hi = 0; hi < tops.length; hi++) {
+                tops[hi].el.classList.add("bomb-target");
+              }
+            }
+            updateBombLabel();
+            void fieldEl.offsetHeight;
+            requestAnimationFrame(function () {
+              requestAnimationFrame(function () {
+                for (var ni = 0; ni < newPuyos.length; ni++) {
+                  newPuyos[ni].el.style.top = puyoTop(newPuyos[ni].row);
+                }
+              });
+            });
+            return sleep(580);
+          }).then(function (ok) {
+            if (ok === false || token !== runToken) return false;
+            updateGemLabel();
+            updateBombLabel();
+            return true;
+          });
+        }
+        function finishResolve() {
+          // A full gem column, or a left column with no puyos left
+          // (some cleared by groups/chains without becoming gems),
+          // renews before play resumes (and before a queued
+          // judgement or game over), so the next bombs always have
+          // a fresh column to hit.
+          if (gems.length >= ROWS || leftCount() === 0) {
+            var token = runToken;
+            renewGemColumn(token, 0).then(function (ok) {
+              if (ok && token === runToken) finishResolveAfterRenewal();
+            });
+            return;
+          }
+          finishResolveAfterRenewal();
+        }
+        function finishResolveAfterRenewal() {
+          if (pendingOver || remainMs <= 0) { gameOver(); return; }
+          // The next bomb drops into the waiting lane, unless a queued
+          // judgement is about to drop bombs straight away.
+          var willBombAgain = pendingAutoClear && deltaValue() !== 0 &&
+            !judged && !missedCarryAmount() && coordValid() &&
+            inputDigits()[0] > 0;
+          if (!bombWaiting && !willBombAgain) respawnWaitingBomb();
+          state = "playing";
+          renderAll();
+          if (pendingAutoClear && deltaValue() !== 0 && !judged) {
+            pendingAutoClear = false;
+            if (missedCarryAmount() > 0) {
+              // Tens column keeps flashing; raising it schedules
+              // the judgement from setDigit.
+            } else if (coordValid()) doClear();
+            else commitNoClear();
+          }
+        }
+
+        /* ---------- timer ---------- */
+        setInterval(function () {
+          if (state !== "playing" && state !== "resolving") return;
+          remainMs = Math.max(0, endAt - performance.now());
+          renderHud();
+          if (remainMs <= 0) {
+            if (state === "resolving") pendingOver = true;
+            else gameOver();
+          }
+        }, 100);
+
+        /* ---------- game flow ---------- */
+        function startGame() {
+          runToken += 1;
+          gesture = null;
+          boardPointers = {};
+          baseTotal = 0;
+          lastDelta = 0;
+          lastInput = [0, 0];
+          lastCarry = 0;
+          judged = false;
+          returnedToBase = false;
+          cyclesCompleted = 0;
+          cancelAutoClear();
+          score = 0; maxChain = 0; clearedCount = 0;
+          digits = [0, 0, 0];
+          pendingOver = false;
+          remainMs = GAME_SECONDS * 1000;
+          endAt = performance.now() + remainMs;
+          buildField();
+          state = "playing";
+          overlayEl.hidden = true;
+          ensureAudio();
+          sfx("start");
+          renderAll();
+        }
+        function gameOver() {
+          if (state === "over") return;
+          cancelAutoClear();
+          state = "over";
+          remainMs = 0;
+          pendingOver = false;
+          sfx("over");
+          buzz([60, 50, 90]);
+          overlayTitle.textContent = "時間切れ！";
+          howtoEl.hidden = true;
+          overlayText.textContent =
+            clearedCount + "こ消して、最大" + maxChain + "連鎖だったよ。" +
+            (cyclesCompleted > 0
+              ? "ダイヤモンドを" + cyclesCompleted + "回満タンにしたよ。"
+              : "ダイヤモンドは" + gems.length + "/9まで積み重なったよ。") +
+            "左の列はあと" + leftCount() + "こだったよ。" +
+            (maxChain >= 3
+              ? "連鎖の作り方がうまいね。"
+              : "落下で4こ集まる形を狙うと連鎖が伸びるよ。");
+          finalScoreEl.hidden = false;
+          finalScoreEl.innerHTML =
+            "スコア<br /><b>" + score.toLocaleString("ja-JP") + "</b>";
+          overlayBtn.textContent = "もう一回";
+          overlayEl.hidden = false;
+          renderAll();
+        }
+        function pauseGame() {
+          if (state !== "playing") return;
+          cancelAutoClear();
+          state = "paused";
+          remainMs = Math.max(0, endAt - performance.now());
+          overlayTitle.textContent = "一時停止中";
+          howtoEl.hidden = true;
+          overlayText.textContent = "ひと息ついて、次に消す段を考えよう。";
+          finalScoreEl.hidden = true;
+          overlayBtn.textContent = "つづける";
+          overlayEl.hidden = false;
+          renderAll();
+        }
+        function resumeGame() {
+          if (state !== "paused") return;
+          state = "playing";
+          overlayEl.hidden = true;
+          endAt = performance.now() + remainMs;
+          renderAll();
+          scheduleAutoClear();
+        }
+
+        document.getElementById("level1Btn").addEventListener("click",
+          function (e) { e.currentTarget.blur(); });
+        overlayBtn.addEventListener("click", function () {
+          overlayBtn.blur();
+          ensureAudio();
+          if (state === "paused") resumeGame();
+          else startGame();
+        });
+        document.getElementById("btnPause").addEventListener("click", function (e) {
+          e.currentTarget.blur();
+          if (state === "playing") pauseGame();
+          else if (state === "paused") resumeGame();
+        });
+        document.getElementById("btnRestart").addEventListener("click", function (e) {
+          e.currentTarget.blur();
+          startGame();
+        });
+        var soundBtn = document.getElementById("btnSound");
+        soundBtn.addEventListener("click", function (e) {
+          e.currentTarget.blur();
+          soundOn = !soundOn;
+          soundBtn.textContent = soundOn ? "音：ON" : "音：OFF";
+          if (soundOn) { ensureAudio(); clickSound(2, 1500); }
+        });
+        document.addEventListener("keydown", function (e) {
+          if (e.key === "p" || e.key === "P") {
+            if (state === "playing") pauseGame();
+            else if (state === "paused") resumeGame();
+          }
+        });
+        document.addEventListener("visibilitychange", function () {
+          if (document.hidden && state === "playing") pauseGame();
+        });
+
+        buildField();
+        renderAll();
+      })();
+    </script>
+  </body>
+</html>
